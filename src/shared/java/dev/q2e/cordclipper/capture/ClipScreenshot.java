@@ -13,6 +13,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.IntBinaryOperator;
 
@@ -26,8 +27,8 @@ public final class ClipScreenshot {
     private ClipScreenshot() {
     }
 
-    public static CompletableFuture<byte[]> request() {
-        Capture capture = new Capture(new CompletableFuture<>(), new AtomicBoolean());
+    public static CompletableFuture<byte[]> request(BooleanSupplier sameWorldAndPlayer) {
+        Capture capture = new Capture(new CompletableFuture<>(), new AtomicBoolean(), sameWorldAndPlayer);
         if (!ACTIVE.compareAndSet(null, capture)) {
             return CompletableFuture.completedFuture(null);
         }
@@ -42,7 +43,11 @@ public final class ClipScreenshot {
         }
 
         try {
-            readFramebuffer.accept(capture.result);
+            if (capture.sameWorldAndPlayer.getAsBoolean()) {
+                readFramebuffer.accept(capture.result);
+            } else {
+                capture.result.complete(null);
+            }
         } catch (RuntimeException ignored) {
             LOGGER.warn("Could not capture the Minecraft framebuffer for a Cord Clipper screenshot.");
             capture.result.complete(null);
@@ -89,6 +94,7 @@ public final class ClipScreenshot {
         return bytes.toByteArray();
     }
 
-    private record Capture(CompletableFuture<byte[]> result, AtomicBoolean started) {
+    private record Capture(CompletableFuture<byte[]> result, AtomicBoolean started,
+                           BooleanSupplier sameWorldAndPlayer) {
     }
 }

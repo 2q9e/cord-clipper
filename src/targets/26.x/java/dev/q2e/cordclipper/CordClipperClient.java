@@ -94,11 +94,14 @@ public final class CordClipperClient implements ClientModInitializer {
                 return;
             }
 
+            var world = client.level;
+            var player = client.player;
             // Wait for a gameplay frame so the settings form never appears in the image.
             if (client.gui.screen() instanceof CordClipperScreen) {
                 client.gui.setScreen(null);
             }
-            ClipScreenshot.request().thenAccept(png -> DiscordWebhookSender.sendAll(destinations, coordinates, png));
+            ClipScreenshot.request(() -> client.level == world && client.player == player)
+                    .thenAccept(png -> DiscordWebhookSender.sendAll(destinations, coordinates, png));
         } catch (RuntimeException exception) {
             // Clipping is silent in-game. Log only a fixed message, never payloads or webhook credentials.
             LOGGER.warn("Could not capture or submit clipped coordinates.");
