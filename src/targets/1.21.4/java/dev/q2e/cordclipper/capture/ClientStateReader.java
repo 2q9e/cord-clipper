@@ -66,12 +66,8 @@ public final class ClientStateReader {
                 .toList();
         List<String> lines = new ArrayList<>(entries.size());
         for (ScoreboardEntry entry : entries) {
-            Text displayText = entry.display();
-            if (displayText == null) {
-                Team team = scoreboard.getScoreHolderTeam(entry.owner());
-                displayText = team == null ? entry.name() : team.decorateName(entry.name());
-            }
-            String line = clean(displayText);
+            Team team = scoreboard.getScoreHolderTeam(entry.owner());
+            String line = clean(Team.decorateName(team, entry.name()));
             if (!line.isBlank()) {
                 lines.add(line);
             }

@@ -67,17 +67,8 @@ public final class ClientStateReader {
                 .toList();
         List<String> lines = new ArrayList<>(entries.size());
         for (PlayerScoreEntry entry : entries) {
-            Component display = entry.display();
-            if (display == null) {
-                Component ownerName = entry.ownerName();
-                if (ownerName == null) {
-                    ownerName = Component.literal(entry.owner() == null ? "" : entry.owner());
-                }
-                PlayerTeam team = entry.owner() == null ? null : scoreboard.getPlayersTeam(entry.owner());
-                display = team == null ? ownerName : team.getFormattedName(ownerName);
-            }
-
-            String line = clean(display);
+            var team = scoreboard.getPlayersTeam(entry.owner());
+            String line = clean(PlayerTeam.formatNameForTeam(team, entry.ownerName()));
             if (!line.isBlank()) {
                 lines.add(line);
             }

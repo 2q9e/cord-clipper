@@ -7,6 +7,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.scores.DisplaySlot;
 import net.minecraft.world.scores.Objective;
 import net.minecraft.world.scores.PlayerScoreEntry;
+import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.scores.Scoreboard;
 import net.minecraft.world.scores.Team;
 
@@ -66,14 +67,8 @@ public final class ClientStateReader {
                 .toList();
         List<String> lines = new ArrayList<>(entries.size());
         for (PlayerScoreEntry entry : entries) {
-            Component displayText = entry.display();
-            if (displayText == null) {
-                Component ownerName = Component.literal(entry.owner());
-                Team team = scoreboard.getPlayersTeam(entry.owner());
-                displayText = team == null ? ownerName : team.getFormattedName(ownerName);
-            }
-
-            String line = clean(displayText);
+            var team = scoreboard.getPlayersTeam(entry.owner());
+            String line = clean(PlayerTeam.formatNameForTeam(team, entry.ownerName()));
             if (!line.isBlank()) {
                 lines.add(line);
             }
