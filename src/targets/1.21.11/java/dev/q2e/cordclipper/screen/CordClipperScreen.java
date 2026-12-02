@@ -172,6 +172,11 @@ public final class CordClipperScreen extends Screen {
         }
     }
 
+    @Override
+    public void close() {
+        closeToParent();
+    }
+
     private Text clipKeyMessage() {
         if (listeningForClipKey) {
             return Text.literal("Press a key…");
