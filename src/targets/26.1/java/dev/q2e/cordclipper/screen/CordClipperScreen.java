@@ -25,6 +25,7 @@ import java.util.UUID;
 public final class CordClipperScreen extends Screen {
     private static final int ROW_HEIGHT = 22;
     private static final int ROW_CONTENT_HEIGHT = 20;
+    private static final int REMOVE_BUTTON_WIDTH = 66;
     private static final int UNKNOWN_KEY_CODE = InputConstants.UNKNOWN.getValue();
 
     private final Screen parent;
@@ -233,13 +234,15 @@ public final class CordClipperScreen extends Screen {
     public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
         double mouseX = click.x();
         double mouseY = click.y();
+        int removeX = panelX + panelWidth - 82;
         if (click.button() == 0
-                && mouseX >= panelX + 8 && mouseX <= panelX + panelWidth - 8
+                && mouseX >= removeX && mouseX < removeX + REMOVE_BUTTON_WIDTH
                 && mouseY >= listTop && mouseY < listBottom) {
             int visibleIndex = (int) ((mouseY - listTop) / ROW_HEIGHT);
             int endpointIndex = firstVisibleWebhook + visibleIndex;
+            int rowY = listTop + visibleIndex * ROW_HEIGHT;
             if (visibleIndex < visibleRows && endpointIndex < stagedWebhooks.size()
-                    && mouseX >= panelX + panelWidth - 82) {
+                    && mouseY >= rowY + 1 && mouseY < rowY + ROW_CONTENT_HEIGHT - 1) {
                 stagedWebhooks.remove(endpointIndex);
                 clampScrollOffset();
                 return true;
@@ -329,12 +332,12 @@ public final class CordClipperScreen extends Screen {
             );
 
             int removeX = panelX + panelWidth - 82;
-            context.fill(removeX, y + 1, removeX + 66, y + ROW_CONTENT_HEIGHT - 1, 0x7020100D);
-            drawBorder(context, removeX, y + 1, 66, ROW_CONTENT_HEIGHT - 2, 0xFF000000);
+            context.fill(removeX, y + 1, removeX + REMOVE_BUTTON_WIDTH, y + ROW_CONTENT_HEIGHT - 1, 0x7020100D);
+            drawBorder(context, removeX, y + 1, REMOVE_BUTTON_WIDTH, ROW_CONTENT_HEIGHT - 2, 0xFF000000);
             context.centeredText(
                     font,
                     Component.translatable("screen.cord_clipper.remove"),
-                    removeX + 33,
+                    removeX + REMOVE_BUTTON_WIDTH / 2,
                     y + 6,
                     0xFFFFD8D0
             );

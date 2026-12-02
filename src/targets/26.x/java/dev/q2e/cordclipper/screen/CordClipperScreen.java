@@ -25,6 +25,7 @@ import java.util.UUID;
 public final class CordClipperScreen extends Screen {
     private static final int ROW_HEIGHT = 22;
     private static final int ROW_CONTENT_HEIGHT = 20;
+    private static final int REMOVE_BUTTON_WIDTH = 66;
     private static final int GLFW_UNKNOWN = -1;
 
     private final Screen parent;
@@ -224,13 +225,15 @@ public final class CordClipperScreen extends Screen {
     public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
         double mouseX = click.x();
         double mouseY = click.y();
+        int removeX = panelX + panelWidth - 82;
         if (click.button() == InputConstants.MOUSE_BUTTON_LEFT
-                && mouseX >= panelX + 8 && mouseX <= panelX + panelWidth - 8
+                && mouseX >= removeX && mouseX < removeX + REMOVE_BUTTON_WIDTH
                 && mouseY >= listTop && mouseY < listBottom) {
             int visibleIndex = (int) ((mouseY - listTop) / ROW_HEIGHT);
             int endpointIndex = firstVisibleWebhook + visibleIndex;
+            int rowY = listTop + visibleIndex * ROW_HEIGHT;
             if (visibleIndex < visibleRows && endpointIndex < stagedWebhooks.size()
-                    && mouseX >= panelX + panelWidth - 82) {
+                    && mouseY >= rowY + 1 && mouseY < rowY + ROW_CONTENT_HEIGHT - 1) {
                 stagedWebhooks.remove(endpointIndex);
                 clampScrollOffset();
                 return true;
@@ -339,10 +342,10 @@ public final class CordClipperScreen extends Screen {
             graphics.fill(panelX + 12, y, panelX + panelWidth - 12, y + ROW_CONTENT_HEIGHT, 0x80291F19);
             graphics.outline(panelX + 12, y, panelWidth - 24, ROW_CONTENT_HEIGHT, 0xFF000000);
             graphics.text(font, "Webhook " + (endpointIndex + 1), panelX + 20, y + 6, 0xFFFFFFFF);
-            graphics.fill(removeX, y + 1, removeX + 66, y + ROW_CONTENT_HEIGHT - 1, 0x7020100D);
-            graphics.outline(removeX, y + 1, 66, ROW_CONTENT_HEIGHT - 2, 0xFF000000);
+            graphics.fill(removeX, y + 1, removeX + REMOVE_BUTTON_WIDTH, y + ROW_CONTENT_HEIGHT - 1, 0x7020100D);
+            graphics.outline(removeX, y + 1, REMOVE_BUTTON_WIDTH, ROW_CONTENT_HEIGHT - 2, 0xFF000000);
             graphics.centeredText(font, Component.translatable("screen.cord_clipper.remove"),
-                    removeX + 33, y + 6, 0xFFFFD8D0);
+                    removeX + REMOVE_BUTTON_WIDTH / 2, y + 6, 0xFFFFD8D0);
         }
     }
 
