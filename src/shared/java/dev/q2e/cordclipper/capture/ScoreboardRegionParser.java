@@ -27,6 +27,10 @@ public final class ScoreboardRegionParser {
     private static final Pattern REGION_BEFORE_PING = Pattern.compile(
             "(?i)^\\s*(.{1,64}?)\\s*[|\\x{2022}\\x{2013}\\x{2014}-]+\\s*(?:ping|latency|rtt)\\b"
     );
+    private static final Pattern REGION_BEFORE_LATENCY_VALUE = Pattern.compile(
+            "(?i)^\\s*(.{1,64}?)\\s*[|\\x{2022}\\x{2013}\\x{2014}-]+\\s*"
+                    + "\\d+(?:[.,]\\d+)?\\s*(?:(?:ms|msec|milliseconds?)\\b)?"
+    );
     private static final Pattern REGION_AFTER_LATENCY = Pattern.compile(
             "(?i)\\b\\d+(?:[.,]\\d+)?\\s*(?:(?:ms|msec|milliseconds?)\\b)?\\s*(.*)$"
     );
@@ -42,12 +46,15 @@ public final class ScoreboardRegionParser {
     private static final Pattern NUMERIC_TOKEN = Pattern.compile("\\b\\d+(?:[.,]\\d+)?\\b");
     private static final Pattern REGION_WORDS = Pattern.compile("[\\p{L}]+(?: [\\p{L}]+){0,5}");
     private static final Pattern NON_REGION_TERMS = Pattern.compile(
-            "(?i)\\b(?:tps|cps|fps|mspt|kdr|kills?|deaths?|crystals?|online|players?|shop|survival|skyblock|team|rank|coins?|money|ping|latency|rtt)\\b"
+            "(?i)\\b(?:tps|cps|fps|mspt|kdr|kills?|deaths?|crystals?|online|players?|shop|survival|skyblock|team|rank|coins?|money|ping|latency|rtt|welcome|lobbies?|hub|network)\\b"
     );
     private static final Pattern IGNORED_LABELS = Pattern.compile(
             "(?i)\\b(?:ping|latency|region|location|server)\\b"
     );
     private static final Pattern CODE = Pattern.compile("[\\p{L}][\\p{L}\\p{N}]{1,11}");
+    private static final Pattern NUMBERED_REGION_IDENTIFIER = Pattern.compile(
+            "(?i)[\\p{L}][\\p{L}\\p{N}]*(?:[-_][\\p{L}\\p{N}]+)+"
+    );
     private static final Pattern REGION_ALIAS_CODE = Pattern.compile("[a-z0-9]{2,12}");
     private static final Set<String> BASE_REGION_CODES = Set.of("na", "eu", "as", "sa", "af", "me", "oc");
 
@@ -90,8 +97,11 @@ public final class ScoreboardRegionParser {
             Map.entry("can", "Canada (CAN)"),
             Map.entry("canada", "Canada (CAN)"),
             Map.entry("ca central", "Canada Central (CA Central)"),
+            Map.entry("canada central", "Canada Central (CA Central)"),
             Map.entry("ca east", "Canada East (CA East)"),
+            Map.entry("canada east", "Canada East (CA East)"),
             Map.entry("ca west", "Canada West (CA West)"),
+            Map.entry("canada west", "Canada West (CA West)"),
             Map.entry("cam", "Central America (CAM)"),
             Map.entry("central america", "Central America (CAM)"),
             Map.entry("car", "Caribbean (CAR)"),
@@ -101,20 +111,25 @@ public final class ScoreboardRegionParser {
             Map.entry("eue", "Europe East (EUE)"),
             Map.entry("eu east", "Europe East (EUE)"),
             Map.entry("eu e", "Europe East (EUE)"),
+            Map.entry("europe east", "Europe East (EUE)"),
             Map.entry("europe eastern", "Europe East (EUE)"),
             Map.entry("euw", "Europe West (EUW)"),
             Map.entry("eu west", "Europe West (EUW)"),
             Map.entry("eu w", "Europe West (EUW)"),
+            Map.entry("europe west", "Europe West (EUW)"),
             Map.entry("europe western", "Europe West (EUW)"),
             Map.entry("eun", "Europe North (EUN)"),
             Map.entry("eu north", "Europe North (EUN)"),
             Map.entry("eu n", "Europe North (EUN)"),
+            Map.entry("europe north", "Europe North (EUN)"),
             Map.entry("eus", "Europe South (EUS)"),
             Map.entry("eu south", "Europe South (EUS)"),
             Map.entry("eu s", "Europe South (EUS)"),
+            Map.entry("europe south", "Europe South (EUS)"),
             Map.entry("euc", "Europe Central (EUC)"),
             Map.entry("eu central", "Europe Central (EUC)"),
             Map.entry("eu c", "Europe Central (EUC)"),
+            Map.entry("europe central", "Europe Central (EUC)"),
             Map.entry("emea", "Europe, Middle East & Africa (EMEA)"),
             Map.entry("europe middle east africa", "Europe, Middle East & Africa (EMEA)"),
             Map.entry("as", "Asia (AS)"),
@@ -162,10 +177,13 @@ public final class ScoreboardRegionParser {
             Map.entry("africa", "Africa (AF)"),
             Map.entry("afe", "Africa East (AFE)"),
             Map.entry("af east", "Africa East (AFE)"),
+            Map.entry("africa east", "Africa East (AFE)"),
             Map.entry("afw", "Africa West (AFW)"),
             Map.entry("af west", "Africa West (AFW)"),
+            Map.entry("africa west", "Africa West (AFW)"),
             Map.entry("afs", "Africa South (AFS)"),
             Map.entry("af south", "Africa South (AFS)"),
+            Map.entry("africa south", "Africa South (AFS)"),
             Map.entry("south africa", "South Africa (ZA)"),
             Map.entry("za", "South Africa (ZA)"),
             Map.entry("me south", "Middle East South (ME South)"),
@@ -253,6 +271,14 @@ public final class ScoreboardRegionParser {
                 }
             }
 
+            Matcher beforeLatencyValue = REGION_BEFORE_LATENCY_VALUE.matcher(line);
+            if (beforeLatencyValue.find()) {
+                Optional<String> region = normalizeRegion(beforeLatencyValue.group(1));
+                if (region.isPresent()) {
+                    return region;
+                }
+            }
+
             Matcher afterLatency = REGION_AFTER_LATENCY.matcher(line);
             if (afterLatency.find()) {
                 Optional<String> region = normalizeRegion(afterLatency.group(1));
@@ -287,6 +313,7 @@ public final class ScoreboardRegionParser {
         }
 
         String candidate = rawValue.replace('\u00A0', ' ').trim();
+        String originalCandidate = candidate;
         if (NO_REGION_VALUE.matcher(candidate).matches()) {
             return Optional.empty();
         }
@@ -342,6 +369,13 @@ public final class ScoreboardRegionParser {
             if (key.startsWith(alias + " ") || key.endsWith(" " + alias) || key.contains(" " + alias + " ")) {
                 return Optional.of(region.getValue());
             }
+        }
+
+        // Preserve identifiers such as "custom-zone-42" instead of stripping
+        // their numeric suffix when the punctuation is normalized below.
+        if (NUMBERED_REGION_IDENTIFIER.matcher(originalCandidate).matches()
+                && NUMERIC_TOKEN.matcher(originalCandidate).find()) {
+            return Optional.of(originalCandidate.toUpperCase(Locale.ROOT));
         }
 
         if (NON_REGION_TERMS.matcher(key).find()) {
