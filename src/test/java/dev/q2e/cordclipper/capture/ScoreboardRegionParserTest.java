@@ -68,4 +68,22 @@ class ScoreboardRegionParserTest {
                 "Region: Asia"
         )));
     }
+
+    @Test
+    void readsRegionLabelsWithoutConsumingAdjacentFields() {
+        assertEquals(Optional.of("NA1"), ScoreboardRegionParser.findRegion(List.of(
+                "Ping: 45ms | Region: NA1 | TPS: 20"
+        )));
+        assertEquals(Optional.of("Europe West (EUW)"), ScoreboardRegionParser.findRegion(List.of(
+                "✦ Region: Unknown • Datacenter: EUW"
+        )));
+    }
+
+    @Test
+    void skipsRegionWordsInUnrelatedSidebarText() {
+        assertEquals(Optional.of("Europe West (EUW)"), ScoreboardRegionParser.findRegion(List.of(
+                "Visit any region to start",
+                "Ping: 45 ms (EUW)"
+        )));
+    }
 }

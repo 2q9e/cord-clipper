@@ -11,8 +11,10 @@ import java.util.regex.Pattern;
 /** Parses region labels from the plain text already rendered in the sidebar. */
 public final class ScoreboardRegionParser {
     private static final Pattern LABELED_REGION = Pattern.compile(
-            "(?i)\\b(?:server\\s+)?(?:region|location|geo|datacenter|data[\\s_-]*center|cluster)\\b"
-                    + "\\s*(?:code\\b)?\\s*[:=\\-\\x{2013}\\x{2014}|\\x{2022}]?\\s*(.+?)\\s*$"
+            "(?i)(?:^[^\\p{L}\\p{N}]*|[|\\x{2022}]\\s*)"
+                    + "(?:server\\s+)?(?:region|location|geo|datacenter|data[\\s_-]*center|cluster)\\b"
+                    + "\\s*(?:code\\b)?\\s*[:=\\-\\x{2013}\\x{2014}|\\x{2022}]?"
+                    + "\\s*([^|\\x{2022}]+?)\\s*(?=[|\\x{2022}]|$)"
     );
     private static final Pattern PING_CONTEXT = Pattern.compile(
             "(?i)\\b(?:ping|latency|rtt)\\b|\\b\\d+(?:[.,]\\d+)?\\s*(?:ms|msec|milliseconds?)\\b"
@@ -230,7 +232,7 @@ public final class ScoreboardRegionParser {
                 continue;
             }
             Matcher labeled = LABELED_REGION.matcher(line.replace('\u00A0', ' '));
-            if (labeled.find()) {
+            while (labeled.find()) {
                 Optional<String> region = normalizeRegion(labeled.group(1));
                 if (region.isPresent()) {
                     return region;
