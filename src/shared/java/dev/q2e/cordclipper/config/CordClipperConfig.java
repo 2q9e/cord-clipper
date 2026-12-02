@@ -48,7 +48,10 @@ public final class CordClipperConfig {
     }
 
     public static CordClipperConfig load() {
-        Path configPath = FabricLoader.getInstance().getConfigDir().resolve(FILE_NAME);
+        return load(FabricLoader.getInstance().getConfigDir().resolve(FILE_NAME));
+    }
+
+    static CordClipperConfig load(Path configPath) {
         CordClipperConfig config = new CordClipperConfig(configPath);
 
         if (!Files.isRegularFile(configPath)) {
@@ -94,7 +97,6 @@ public final class CordClipperConfig {
                 config.needsRewrite = true;
             }
         } catch (IOException | RuntimeException ignored) {
-            config.needsRewrite = true;
             LOGGER.warn("Could not read Cord Clipper settings. Defaults will be used.");
         }
 
@@ -118,8 +120,9 @@ public final class CordClipperConfig {
         String safeLabel = label == null || label.isBlank()
                 ? "Webhook " + (webhooks.size() + 1)
                 : label.trim();
-        webhooks.add(new WebhookEndpoint(UUID.randomUUID().toString(), safeLabel, url.trim()));
-        save();
+        List<WebhookEndpoint> replacement = new ArrayList<>(webhooks);
+        replacement.add(new WebhookEndpoint(UUID.randomUUID().toString(), safeLabel, url.trim()));
+        replaceSettings(replacement, clipKeyCode, attachScreenshot);
     }
 
     public synchronized boolean removeWebhook(String id) {
@@ -127,11 +130,9 @@ public final class CordClipperConfig {
             return false;
         }
 
-        boolean removed = webhooks.removeIf(endpoint -> endpoint.id().equals(id));
-        if (removed) {
-            save();
-        }
-        return removed;
+        List<WebhookEndpoint> replacement = new ArrayList<>(webhooks);
+        return replacement.removeIf(endpoint -> endpoint.id().equals(id))
+                && replaceSettings(replacement, clipKeyCode, attachScreenshot);
     }
 
     public synchronized int getClipKeyCode() {
@@ -147,17 +148,14 @@ public final class CordClipperConfig {
             return;
         }
 
-        if (clipKeyCode != keyCode) {
-            clipKeyCode = keyCode;
-            save();
-        }
+        replaceSettings(webhooks, keyCode, attachScreenshot);
     }
 
-    /** Replaces all staged settings with one save, avoiding a write per webhook. */
-    public synchronized void replaceSettings(List<WebhookEndpoint> replacementWebhooks, int replacementKeyCode,
-                                             boolean replacementAttachScreenshot) {
+    /** Applies the staged settings only after writing them successfully. */
+    public synchronized boolean replaceSettings(List<WebhookEndpoint> replacementWebhooks, int replacementKeyCode,
+                                                boolean replacementAttachScreenshot) {
         if (replacementWebhooks == null) {
-            return;
+            return false;
         }
 
         List<WebhookEndpoint> safeWebhooks = new ArrayList<>(replacementWebhooks.size());
@@ -169,24 +167,29 @@ public final class CordClipperConfig {
         int safeKeyCode = isValidKeyCode(replacementKeyCode) ? replacementKeyCode : clipKeyCode;
         if (webhooks.equals(safeWebhooks) && clipKeyCode == safeKeyCode
                 && attachScreenshot == replacementAttachScreenshot && !needsRewrite) {
-            return;
+            return true;
+        }
+        if (!save(safeWebhooks, safeKeyCode, replacementAttachScreenshot)) {
+            return false;
         }
 
         webhooks.clear();
         webhooks.addAll(safeWebhooks);
         clipKeyCode = safeKeyCode;
         attachScreenshot = replacementAttachScreenshot;
-        save();
+        needsRewrite = false;
+        return true;
     }
 
-    private synchronized void save() {
+    private boolean save(List<WebhookEndpoint> replacementWebhooks, int replacementKeyCode,
+                         boolean replacementAttachScreenshot) {
         Path parent = configPath.getParent();
         Path temporaryPath = null;
         StoredConfig stored = new StoredConfig();
-        stored.clipKeyCode = clipKeyCode;
-        stored.attachScreenshot = attachScreenshot;
-        stored.webhooks = new ArrayList<>(webhooks.size());
-        for (WebhookEndpoint endpoint : webhooks) {
+        stored.clipKeyCode = replacementKeyCode;
+        stored.attachScreenshot = replacementAttachScreenshot;
+        stored.webhooks = new ArrayList<>(replacementWebhooks.size());
+        for (WebhookEndpoint endpoint : replacementWebhooks) {
             StoredWebhook entry = new StoredWebhook();
             entry.id = endpoint.id();
             entry.label = endpoint.label();
@@ -211,16 +214,17 @@ public final class CordClipperConfig {
             } catch (AtomicMoveNotSupportedException ignored) {
                 Files.move(temporaryPath, configPath, StandardCopyOption.REPLACE_EXISTING);
             }
-            needsRewrite = false;
+            return true;
         } catch (IOException | RuntimeException ignored) {
             if (temporaryPath != null) {
                 try {
                     Files.deleteIfExists(temporaryPath);
-                } catch (IOException cleanupIgnored) {
-                    // Keep failures silent in-game; diagnostics contain no URL.
+                } catch (IOException | RuntimeException cleanupIgnored) {
+                    // Report the original save failure below.
                 }
             }
             LOGGER.warn("Could not save Cord Clipper settings.");
+            return false;
         }
     }
 

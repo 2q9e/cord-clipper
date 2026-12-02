@@ -38,6 +38,7 @@ public final class CordClipperScreen extends Screen {
     private boolean stagedAttachScreenshot;
     private int firstVisibleWebhook;
     private boolean listeningForClipKey;
+    private Text settingsError;
 
     private int panelX;
     private int panelY;
@@ -123,8 +124,9 @@ public final class CordClipperScreen extends Screen {
         addDrawableChild(ButtonWidget.builder(
                 Text.translatable("screen.cord_clipper.save"),
                 button -> {
-                    persistStagedSettings();
-                    closeToParent();
+                    if (persistStagedSettings()) {
+                        closeToParent();
+                    }
                 }
         ).dimensions(contentX, bottomButtonY, buttonWidth, 20).build());
 
@@ -135,8 +137,7 @@ public final class CordClipperScreen extends Screen {
     }
 
     private void clipNow() {
-        persistStagedSettings();
-        if (clipAction != null) {
+        if (persistStagedSettings() && clipAction != null) {
             clipAction.run();
         }
     }
@@ -167,13 +168,10 @@ public final class CordClipperScreen extends Screen {
         return "Webhook " + number;
     }
 
-    private void persistStagedSettings() {
-        try {
-            config.replaceSettings(stagedWebhooks, stagedClipKeyCode, stagedAttachScreenshot);
-        } catch (RuntimeException ignored) {
-            // All failures stay out of the game UI. Config persistence handles
-            // diagnostics in logs, and the player is never shown an error here.
-        }
+    private boolean persistStagedSettings() {
+        boolean saved = config.replaceSettings(stagedWebhooks, stagedClipKeyCode, stagedAttachScreenshot);
+        settingsError = saved ? null : Text.translatable("screen.cord_clipper.save_failed");
+        return saved;
     }
 
     private void closeToParent() {
@@ -275,6 +273,10 @@ public final class CordClipperScreen extends Screen {
                 panelY + 15,
                 0xFFFFFFFF
         );
+
+        if (settingsError != null) {
+            context.drawTextWithShadow(textRenderer, settingsError, panelX + 14, panelY + 118, 0xFFFFA096);
+        }
 
         Text webhookHeading = Text.translatable("screen.cord_clipper.webhooks");
         context.drawTextWithShadow(textRenderer, webhookHeading, panelX + 14, panelY + 128, 0xFFE0D5C9);

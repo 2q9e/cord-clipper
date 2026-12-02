@@ -36,6 +36,7 @@ public final class CordClipperScreen extends Screen {
     private boolean stagedAttachScreenshot;
     private int firstVisibleWebhook;
     private boolean listeningForClipKey;
+    private Component settingsError;
 
     private int panelX;
     private int panelY;
@@ -121,8 +122,9 @@ public final class CordClipperScreen extends Screen {
         addRenderableWidget(Button.builder(
                 Component.translatable("screen.cord_clipper.save"),
                 button -> {
-                    persistStagedSettings();
-                    closeToParent();
+                    if (persistStagedSettings()) {
+                        closeToParent();
+                    }
                 }
         ).bounds(contentX, bottomButtonY, buttonWidth, 20).build());
 
@@ -133,8 +135,7 @@ public final class CordClipperScreen extends Screen {
     }
 
     private void clipNow() {
-        persistStagedSettings();
-        if (clipAction != null) {
+        if (persistStagedSettings() && clipAction != null) {
             clipAction.run();
         }
     }
@@ -165,12 +166,10 @@ public final class CordClipperScreen extends Screen {
         return "Webhook " + number;
     }
 
-    private void persistStagedSettings() {
-        try {
-            config.replaceSettings(stagedWebhooks, stagedClipKeyCode, stagedAttachScreenshot);
-        } catch (RuntimeException ignored) {
-            // Settings failures stay out of the game UI; config logs contain no URL.
-        }
+    private boolean persistStagedSettings() {
+        boolean saved = config.replaceSettings(stagedWebhooks, stagedClipKeyCode, stagedAttachScreenshot);
+        settingsError = saved ? null : Component.translatable("screen.cord_clipper.save_failed");
+        return saved;
     }
 
     private void closeToParent() {
@@ -274,6 +273,10 @@ public final class CordClipperScreen extends Screen {
                 panelY + 15,
                 0xFFFFFFFF
         );
+
+        if (settingsError != null) {
+            graphics.text(font, settingsError, panelX + 14, panelY + 118, 0xFFFFA096);
+        }
 
         Component webhookHeading = Component.translatable("screen.cord_clipper.webhooks");
         graphics.text(font, webhookHeading, panelX + 14, panelY + 128, 0xFFE0D5C9);

@@ -10,6 +10,7 @@
   "screen.cord_clipper.screenshot_on": "Screenshot: On",
   "screen.cord_clipper.screenshot_off": "Screenshot: Off",
   "screen.cord_clipper.save": "Save",
+  "screen.cord_clipper.save_failed": "Could not save Cord Clipper settings.",
   "screen.cord_clipper.cancel": "Cancel",
   "screen.cord_clipper.webhooks": "Webhook destinations",
   "screen.cord_clipper.url_hint": "Paste Discord webhook URL",
