@@ -47,6 +47,16 @@ class ScoreboardRegionParserTest {
     }
 
     @Test
+    void prefersRegionCodesOverBracketedPingStatus() {
+        assertEquals(Optional.of("Europe West (EUW)"),
+                ScoreboardRegionParser.findRegion(List.of("Ping: 45ms (Good) (EUW)")));
+        assertEquals(Optional.of("Europe West (EUW)"),
+                ScoreboardRegionParser.findRegion(List.of("EUW | Ping: 45ms (Good)")));
+        assertEquals(Optional.of("NA1"),
+                ScoreboardRegionParser.findRegion(List.of("Ping: 45ms (NA1)")));
+    }
+
+    @Test
     void preservesNumberedUnknownIdentifiers() {
         assertEquals(Optional.of("CUSTOM-ZONE-42"),
                 ScoreboardRegionParser.findRegion(List.of("Region: custom-zone-42")));

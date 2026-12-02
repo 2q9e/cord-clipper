@@ -258,10 +258,14 @@ public final class ScoreboardRegionParser {
             }
 
             Matcher parenthetical = PARENTHETICAL.matcher(line);
+            Optional<String> firstParenthetical = Optional.empty();
             while (parenthetical.find()) {
                 Optional<String> region = normalizeRegion(parenthetical.group(1));
-                if (region.isPresent()) {
+                if (region.filter(KNOWN_REGION_NAMES::contains).isPresent()) {
                     return region;
+                }
+                if (firstParenthetical.isEmpty()) {
+                    firstParenthetical = region;
                 }
             }
 
@@ -279,6 +283,10 @@ public final class ScoreboardRegionParser {
                 if (region.isPresent()) {
                     return region;
                 }
+            }
+
+            if (firstParenthetical.isPresent()) {
+                return firstParenthetical;
             }
 
             Matcher afterLatency = REGION_AFTER_LATENCY.matcher(line);
