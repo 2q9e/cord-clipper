@@ -3,6 +3,7 @@ package dev.q2e.cordclipper.webhook;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.q2e.cordclipper.config.DiscordWebhookUrl;
 import dev.q2e.cordclipper.config.WebhookEndpoint;
 import dev.q2e.cordclipper.model.CoordinateSnapshot;
 import org.slf4j.Logger;
@@ -18,12 +19,10 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
-import java.util.regex.Pattern;
 
 /**
  * Sends coordinate embeds without blocking Minecraft's client thread.
@@ -39,7 +38,6 @@ public final class DiscordWebhookSender {
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(20);
     private static final int MAX_RATE_LIMIT_RETRIES = 3;
     private static final long MAX_RETRY_DELAY_MILLIS = Duration.ofDays(1).toMillis();
-    private static final Pattern WEBHOOK_PATH = Pattern.compile("/api(?:/v[0-9]+)?/webhooks/[^/]+/[^/]+/?");
 
     private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder()
             .connectTimeout(CONNECT_TIMEOUT)
@@ -118,11 +116,8 @@ public final class DiscordWebhookSender {
     }
 
     private static void send(WebhookEndpoint endpoint, WebhookBody body, WebhookBody fallback, int retryCount) {
-        URI uri;
-        try {
-            uri = validatedWebhookUri(endpoint.url());
-        } catch (RuntimeException exception) {
-            // Avoid logging exception messages because URI parsing errors may contain the secret URL.
+        URI uri = DiscordWebhookUrl.requestUri(endpoint.url());
+        if (uri == null) {
             LOGGER.warn("Skipped a configured Discord webhook because its URL is invalid");
             return;
         }
@@ -182,40 +177,6 @@ public final class DiscordWebhookSender {
     }
 
     private record WebhookBody(String contentType, HttpRequest.BodyPublisher publisher) {
-    }
-
-    /**
-     * Accept only HTTPS Discord webhook endpoints. This prevents a locally
-     * edited config from turning the coordinate sender into an arbitrary HTTP client.
-     */
-    private static URI validatedWebhookUri(String rawUrl) {
-        URI uri = URI.create(rawUrl);
-        String host = uri.getHost();
-        String path = uri.getRawPath();
-        if (!"https".equalsIgnoreCase(uri.getScheme()) || host == null
-                || uri.getRawUserInfo() != null || (uri.getPort() != -1 && uri.getPort() != 443)
-                || uri.getRawFragment() != null || !isDiscordHost(host)
-                || path == null || !WEBHOOK_PATH.matcher(path).matches()) {
-            throw new IllegalArgumentException("Not a Discord webhook URL");
-        }
-
-        String query = uri.getRawQuery();
-        String preservedQuery = query == null ? "" : java.util.Arrays.stream(query.split("&"))
-                .filter(part -> !part.toLowerCase(Locale.ROOT).startsWith("wait="))
-                .filter(part -> !part.isBlank())
-                .collect(java.util.stream.Collectors.joining("&"));
-        String requestQuery = preservedQuery.isBlank() ? "wait=true" : preservedQuery + "&wait=true";
-        String requestUrl = uri.getScheme() + "://" + uri.getRawAuthority()
-                + uri.getRawPath() + "?" + requestQuery;
-        return URI.create(requestUrl);
-    }
-
-    private static boolean isDiscordHost(String host) {
-        String normalizedHost = host.toLowerCase(Locale.ROOT);
-        return normalizedHost.equals("discord.com")
-                || normalizedHost.endsWith(".discord.com")
-                || normalizedHost.equals("discordapp.com")
-                || normalizedHost.endsWith(".discordapp.com");
     }
 
     private static Long retryAfterMillis(HttpResponse<String> response) {
