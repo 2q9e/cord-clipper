@@ -1,6 +1,7 @@
 package dev.q2e.cordclipper.screen;
 
 import dev.q2e.cordclipper.config.CordClipperConfig;
+import dev.q2e.cordclipper.config.DiscordWebhookUrl;
 import dev.q2e.cordclipper.config.WebhookEndpoint;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
@@ -142,12 +143,13 @@ public final class CordClipperScreen extends Screen {
 
     private void addWebhook() {
         String url = webhookUrlField.getText().trim();
-        if (!url.isBlank()) {
-            String label = nextWebhookLabel();
-            stagedWebhooks.add(new WebhookEndpoint(UUID.randomUUID().toString(), label, url));
-            clampScrollOffset();
-            firstVisibleWebhook = Math.max(0, stagedWebhooks.size() - visibleRows);
+        if (DiscordWebhookUrl.requestUri(url) == null) {
+            settingsError = Text.translatable("screen.cord_clipper.invalid_webhook_url");
+            return;
         }
+        settingsError = null;
+        stagedWebhooks.add(new WebhookEndpoint(UUID.randomUUID().toString(), nextWebhookLabel(), url));
+        firstVisibleWebhook = Math.max(0, stagedWebhooks.size() - visibleRows);
 
         // Do not leave a saved webhook URL on screen after it is added.
         webhookUrlField.setText("");

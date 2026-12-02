@@ -5,6 +5,7 @@
   "screen.cord_clipper.title": "Cord Clipper",
   "screen.cord_clipper.clip_now": "Clip coordinates",
   "screen.cord_clipper.add_webhook": "Add webhook",
+  "screen.cord_clipper.invalid_webhook_url": "Enter a valid Discord webhook URL.",
   "screen.cord_clipper.remove": "Remove",
   "screen.cord_clipper.clip_key": "Clip key: %s",
   "screen.cord_clipper.screenshot_on": "Screenshot: On",

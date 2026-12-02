@@ -113,7 +113,8 @@ public final class CordClipperConfig {
      * again.
      */
     public synchronized void addWebhook(String label, String url) {
-        if (url == null || url.isBlank()) {
+        String trimmedUrl = url == null ? null : url.trim();
+        if (DiscordWebhookUrl.requestUri(trimmedUrl) == null) {
             return;
         }
 
@@ -121,7 +122,7 @@ public final class CordClipperConfig {
                 ? "Webhook " + (webhooks.size() + 1)
                 : label.trim();
         List<WebhookEndpoint> replacement = new ArrayList<>(webhooks);
-        replacement.add(new WebhookEndpoint(UUID.randomUUID().toString(), safeLabel, url.trim()));
+        replacement.add(new WebhookEndpoint(UUID.randomUUID().toString(), safeLabel, trimmedUrl));
         replaceSettings(replacement, clipKeyCode, attachScreenshot);
     }
 

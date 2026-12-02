@@ -2,6 +2,7 @@ package dev.q2e.cordclipper.screen;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.q2e.cordclipper.config.CordClipperConfig;
+import dev.q2e.cordclipper.config.DiscordWebhookUrl;
 import dev.q2e.cordclipper.config.WebhookEndpoint;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
@@ -142,12 +143,13 @@ public final class CordClipperScreen extends Screen {
 
     private void addWebhook() {
         String url = webhookUrlField.getValue().trim();
-        if (!url.isBlank()) {
-            String label = nextWebhookLabel();
-            stagedWebhooks.add(new WebhookEndpoint(UUID.randomUUID().toString(), label, url));
-            clampScrollOffset();
-            firstVisibleWebhook = Math.max(0, stagedWebhooks.size() - visibleRows);
+        if (DiscordWebhookUrl.requestUri(url) == null) {
+            settingsError = Component.translatable("screen.cord_clipper.invalid_webhook_url");
+            return;
         }
+        settingsError = null;
+        stagedWebhooks.add(new WebhookEndpoint(UUID.randomUUID().toString(), nextWebhookLabel(), url));
+        firstVisibleWebhook = Math.max(0, stagedWebhooks.size() - visibleRows);
 
         // Remove the secret from the editable field as soon as it is added.
         webhookUrlField.setValue("");
