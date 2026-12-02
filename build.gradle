@@ -46,6 +46,7 @@ dependencies {
 
 tasks.withType(Test).configureEach {
 	useJUnitPlatform()
+	workingDir(layout.buildDirectory)
 }
 
 def modVersion = project.version
