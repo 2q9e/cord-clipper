@@ -35,6 +35,8 @@ public final class DiscordWebhookSender {
     private static final int SUPPRESS_NOTIFICATIONS_FLAG = 1 << 12;
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(20);
+    private static final int MAX_RATE_LIMIT_RETRIES = 3;
+    private static final long MAX_RETRY_DELAY_MILLIS = Duration.ofDays(1).toMillis();
     private static final Pattern WEBHOOK_PATH = Pattern.compile("/api(?:/v[0-9]+)?/webhooks/[^/]+/[^/]+/?");
 
     private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder()
@@ -73,11 +75,11 @@ public final class DiscordWebhookSender {
 
         String body = createPayload(snapshot).toString();
         for (WebhookEndpoint endpoint : destinations) {
-            send(endpoint, body);
+            send(endpoint, body, 0);
         }
     }
 
-    private static void send(WebhookEndpoint endpoint, String body) {
+    private static void send(WebhookEndpoint endpoint, String body, int retryCount) {
         URI uri;
         try {
             uri = validatedWebhookUri(endpoint.url());
@@ -110,14 +112,19 @@ public final class DiscordWebhookSender {
 
                         if (status == 429) {
                             Long retryAfterMillis = retryAfterMillis(response);
-                            if (retryAfterMillis != null) {
+                            if (retryAfterMillis == null) {
+                                LOGGER.warn("Discord rate limited a webhook without a usable retry time");
+                            } else if (retryAfterMillis > MAX_RETRY_DELAY_MILLIS) {
+                                LOGGER.warn("Discord rate limited a webhook for longer than the maximum retry delay");
+                            } else if (retryCount >= MAX_RATE_LIMIT_RETRIES) {
+                                LOGGER.warn("Discord webhook delivery stopped after {} rate limit retries",
+                                        MAX_RATE_LIMIT_RETRIES);
+                            } else {
                                 RETRY_SCHEDULER.schedule(
-                                        () -> send(endpoint, body),
+                                        () -> send(endpoint, body, retryCount + 1),
                                         retryAfterMillis,
                                         TimeUnit.MILLISECONDS
                                 );
-                            } else {
-                                LOGGER.warn("Discord rate limited a webhook without a usable retry time");
                             }
                             return;
                         }
