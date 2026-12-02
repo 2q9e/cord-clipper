@@ -46,7 +46,7 @@ public final class ScoreboardRegionParser {
     private static final Pattern NUMERIC_TOKEN = Pattern.compile("\\b\\d+(?:[.,]\\d+)?\\b");
     private static final Pattern REGION_WORDS = Pattern.compile("[\\p{L}]+(?: [\\p{L}]+){0,5}");
     private static final Pattern NON_REGION_TERMS = Pattern.compile(
-            "(?i)\\b(?:tps|cps|fps|mspt|kdr|kills?|deaths?|crystals?|online|players?|shop|survival|skyblock|team|rank|coins?|money|ping|latency|rtt|welcome|lobbies?|hub|network)\\b"
+            "(?i)\\b(?:tps|cps|fps|mspt|kdr|kills?|deaths?|crystals?|online|players?|shop|survival|skyblock|team|rank|coins?|money|ping|latency|rtt|welcome|lobb(?:y|ies)|hub|network)\\b"
     );
     private static final Pattern IGNORED_LABELS = Pattern.compile(
             "(?i)\\b(?:ping|latency|region|location|server)\\b"
