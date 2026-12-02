@@ -46,7 +46,7 @@ public final class CordClipperClient implements ClientModInitializer {
 
     private static void onClientTick(MinecraftClient client) {
         while (openScreenKey.wasPressed()) {
-            if (client.player != null) {
+            if (client.player != null && !(client.currentScreen instanceof CordClipperScreen)) {
                 client.setScreen(new CordClipperScreen(
                         client.currentScreen,
                         config,
