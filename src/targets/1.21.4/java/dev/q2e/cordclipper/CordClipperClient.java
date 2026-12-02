@@ -1,7 +1,9 @@
 package dev.q2e.cordclipper;
 
 import dev.q2e.cordclipper.capture.ClientStateReader;
+import dev.q2e.cordclipper.capture.ClipScreenshot;
 import dev.q2e.cordclipper.config.CordClipperConfig;
+import dev.q2e.cordclipper.config.WebhookEndpoint;
 import dev.q2e.cordclipper.model.CoordinateSnapshot;
 import dev.q2e.cordclipper.screen.CordClipperScreen;
 import dev.q2e.cordclipper.webhook.DiscordWebhookSender;
@@ -11,11 +13,12 @@ import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
+import net.minecraft.client.util.ScreenshotRecorder;
 import org.lwjgl.glfw.GLFW;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.Optional;
+import java.util.List;
 
 public final class CordClipperClient implements ClientModInitializer {
     private static final Logger LOGGER = LoggerFactory.getLogger("cord_clipper");
@@ -63,14 +66,41 @@ public final class CordClipperClient implements ClientModInitializer {
 
     private static void clipCurrentCoordinates(MinecraftClient client) {
         try {
-            Optional<CoordinateSnapshot> snapshot = ClientStateReader.capture(client);
-            snapshot.ifPresent(coordinates ->
-                    DiscordWebhookSender.sendAll(config.getWebhooks(), coordinates)
-            );
+            List<WebhookEndpoint> destinations = config.getWebhooks();
+            if (destinations.isEmpty()) {
+                return;
+            }
+
+            CoordinateSnapshot coordinates = ClientStateReader.capture(client).orElse(null);
+            if (coordinates == null) {
+                return;
+            }
+            if (!config.shouldAttachScreenshot()) {
+                DiscordWebhookSender.sendAll(destinations, coordinates);
+                return;
+            }
+
+            // Wait for a gameplay frame so the settings form never appears in the image.
+            if (client.currentScreen instanceof CordClipperScreen) {
+                client.setScreen(null);
+            }
+            ClipScreenshot.request().thenAccept(png -> DiscordWebhookSender.sendAll(destinations, coordinates, png));
         } catch (RuntimeException exception) {
             // Clipping is intentionally silent. Keep diagnostics out of the
             // game UI and avoid logging any payload or webhook credential.
             LOGGER.warn("Could not capture or submit clipped coordinates.");
         }
+    }
+
+    public static void capturePendingScreenshot() {
+        ClipScreenshot.afterRender(result -> {
+            MinecraftClient client = MinecraftClient.getInstance();
+            if (client.player == null || client.currentScreen != null || client.getOverlay() != null) {
+                result.complete(null);
+                return;
+            }
+            var image = ScreenshotRecorder.takeScreenshot(client.getFramebuffer());
+            ClipScreenshot.encode(result, image, image.getWidth(), image.getHeight(), image::getColorArgb);
+        });
     }
 }

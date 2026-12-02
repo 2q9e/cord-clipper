@@ -7,6 +7,8 @@
   "screen.cord_clipper.add_webhook": "Add webhook",
   "screen.cord_clipper.remove": "Remove",
   "screen.cord_clipper.clip_key": "Clip key: %s",
+  "screen.cord_clipper.screenshot_on": "Screenshot: On",
+  "screen.cord_clipper.screenshot_off": "Screenshot: Off",
   "screen.cord_clipper.save": "Save",
   "screen.cord_clipper.cancel": "Cancel",
   "screen.cord_clipper.webhooks": "Webhook destinations",

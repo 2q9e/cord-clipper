@@ -23,6 +23,7 @@ Support for **26.4-snapshot-8 is preview-only**. It does not promise support for
 - Read the local player's position without opening F3 or a screen to reveal coordinates. The mod does not send Minecraft packets to request them.
 - Recognize region codes and names across different scoreboard layouts, including North America, Europe, Asia-Pacific, Oceania, South America, Africa, and Middle East variants. Unknown codes and region names are preserved in the webhook embed.
 - Configure multiple Discord webhooks. Each clip sends a separate message to each configured destination.
+- Set **Screenshot: On** and save to attach a Minecraft screenshot to each coordinate message. The setting starts off. With it enabled, the settings screen's clip button returns to gameplay before capturing.
 - Send embeds with mentions disabled. Clipping has no in-game success or error notifications; failures are written to the log.
 - Add no Cord Clipper cooldown or deduplication. Discord's own rate limits may delay or reject rapid sends.
 

@@ -10,6 +10,9 @@
       "dev.q2e.cordclipper.CordClipperClient"
     ]
   },
+  "mixins": [
+    "cord_clipper.mixins.json"
+  ],
   "depends": {
     "fabricloader": ">=0.20.1",
     "minecraft": "${minecraft_dependency}",

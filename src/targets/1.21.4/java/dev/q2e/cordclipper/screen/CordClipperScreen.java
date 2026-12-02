@@ -33,6 +33,7 @@ public final class CordClipperScreen extends Screen {
     private final List<WebhookEndpoint> stagedWebhooks = new ArrayList<>();
 
     private int stagedClipKeyCode;
+    private boolean stagedAttachScreenshot;
     private int firstVisibleWebhook;
     private boolean listeningForClipKey;
 
@@ -54,6 +55,7 @@ public final class CordClipperScreen extends Screen {
         this.clipAction = clipAction;
         this.stagedWebhooks.addAll(config.getWebhooks());
         this.stagedClipKeyCode = config.getClipKeyCode();
+        this.stagedAttachScreenshot = config.shouldAttachScreenshot();
     }
 
     @Override
@@ -68,10 +70,18 @@ public final class CordClipperScreen extends Screen {
         int contentX = panelX + 14;
         int contentWidth = panelWidth - 28;
 
+        int screenshotControlWidth = (contentWidth - 8) / 2;
         addDrawableChild(ButtonWidget.builder(
                 Text.translatable("screen.cord_clipper.clip_now"),
                 button -> clipNow()
-        ).dimensions(contentX, panelY + 38, contentWidth, 20).build());
+        ).dimensions(contentX, panelY + 38, contentWidth - screenshotControlWidth - 8, 20).build());
+        addDrawableChild(ButtonWidget.builder(
+                screenshotMessage(),
+                button -> {
+                    stagedAttachScreenshot = !stagedAttachScreenshot;
+                    button.setMessage(screenshotMessage());
+                }
+        ).dimensions(contentX + contentWidth - screenshotControlWidth, panelY + 38, screenshotControlWidth, 20).build());
 
         clipKeyButton = addDrawableChild(ButtonWidget.builder(
                 clipKeyMessage(),
@@ -157,7 +167,7 @@ public final class CordClipperScreen extends Screen {
 
     private void persistStagedSettings() {
         try {
-            config.replaceSettings(stagedWebhooks, stagedClipKeyCode);
+            config.replaceSettings(stagedWebhooks, stagedClipKeyCode, stagedAttachScreenshot);
         } catch (RuntimeException ignored) {
             // All failures stay out of the game UI. Config persistence handles
             // diagnostics in logs, and the player is never shown an error here.
@@ -173,6 +183,12 @@ public final class CordClipperScreen extends Screen {
     @Override
     public void close() {
         closeToParent();
+    }
+
+    private Text screenshotMessage() {
+        return Text.translatable(stagedAttachScreenshot
+                ? "screen.cord_clipper.screenshot_on"
+                : "screen.cord_clipper.screenshot_off");
     }
 
     private Text clipKeyMessage() {

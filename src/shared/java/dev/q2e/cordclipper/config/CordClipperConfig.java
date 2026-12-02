@@ -40,6 +40,7 @@ public final class CordClipperConfig {
     private final Path configPath;
     private final List<WebhookEndpoint> webhooks = new ArrayList<>();
     private int clipKeyCode = KEY_G;
+    private boolean attachScreenshot;
     private boolean needsRewrite;
 
     private CordClipperConfig(Path configPath) {
@@ -66,6 +67,7 @@ public final class CordClipperConfig {
             } else {
                 config.needsRewrite = true;
             }
+            config.attachScreenshot = stored.attachScreenshot;
 
             if (stored.webhooks != null) {
                 for (StoredWebhook entry : stored.webhooks) {
@@ -136,6 +138,10 @@ public final class CordClipperConfig {
         return clipKeyCode;
     }
 
+    public synchronized boolean shouldAttachScreenshot() {
+        return attachScreenshot;
+    }
+
     public synchronized void setClipKeyCode(int keyCode) {
         if (!isValidKeyCode(keyCode)) {
             return;
@@ -148,7 +154,8 @@ public final class CordClipperConfig {
     }
 
     /** Replaces all staged settings with one save, avoiding a write per webhook. */
-    public synchronized void replaceSettings(List<WebhookEndpoint> replacementWebhooks, int replacementKeyCode) {
+    public synchronized void replaceSettings(List<WebhookEndpoint> replacementWebhooks, int replacementKeyCode,
+                                             boolean replacementAttachScreenshot) {
         if (replacementWebhooks == null) {
             return;
         }
@@ -160,13 +167,15 @@ public final class CordClipperConfig {
             }
         }
         int safeKeyCode = isValidKeyCode(replacementKeyCode) ? replacementKeyCode : clipKeyCode;
-        if (webhooks.equals(safeWebhooks) && clipKeyCode == safeKeyCode && !needsRewrite) {
+        if (webhooks.equals(safeWebhooks) && clipKeyCode == safeKeyCode
+                && attachScreenshot == replacementAttachScreenshot && !needsRewrite) {
             return;
         }
 
         webhooks.clear();
         webhooks.addAll(safeWebhooks);
         clipKeyCode = safeKeyCode;
+        attachScreenshot = replacementAttachScreenshot;
         save();
     }
 
@@ -175,6 +184,7 @@ public final class CordClipperConfig {
         Path temporaryPath = null;
         StoredConfig stored = new StoredConfig();
         stored.clipKeyCode = clipKeyCode;
+        stored.attachScreenshot = attachScreenshot;
         stored.webhooks = new ArrayList<>(webhooks.size());
         for (WebhookEndpoint endpoint : webhooks) {
             StoredWebhook entry = new StoredWebhook();
@@ -236,6 +246,7 @@ public final class CordClipperConfig {
 
     private static final class StoredConfig {
         private int clipKeyCode = KEY_G;
+        private boolean attachScreenshot;
         private List<StoredWebhook> webhooks = new ArrayList<>();
     }
 

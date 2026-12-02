@@ -19,6 +19,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -33,6 +34,7 @@ import java.util.regex.Pattern;
 public final class DiscordWebhookSender {
     private static final Logger LOGGER = LoggerFactory.getLogger("cord_clipper");
     private static final int SUPPRESS_NOTIFICATIONS_FLAG = 1 << 12;
+    private static final String SCREENSHOT_FILENAME = "minecraft-clip.png";
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(20);
     private static final int MAX_RATE_LIMIT_RETRIES = 3;
@@ -59,6 +61,10 @@ public final class DiscordWebhookSender {
      * This method is safe to call from the Minecraft client thread.
      */
     public static void sendAll(List<WebhookEndpoint> endpoints, CoordinateSnapshot snapshot) {
+        sendAll(endpoints, snapshot, null);
+    }
+
+    public static void sendAll(List<WebhookEndpoint> endpoints, CoordinateSnapshot snapshot, byte[] screenshot) {
         if (endpoints == null || endpoints.isEmpty() || snapshot == null) {
             return;
         }
@@ -73,13 +79,45 @@ public final class DiscordWebhookSender {
             return;
         }
 
-        String body = createPayload(snapshot).toString();
+        JsonObject payload = createPayload(snapshot);
+        WebhookBody coordinatesOnly = new WebhookBody("application/json; charset=utf-8",
+                HttpRequest.BodyPublishers.ofString(payload.toString()));
+        WebhookBody body = screenshot == null ? coordinatesOnly : withScreenshot(payload, screenshot);
+        WebhookBody fallback = screenshot == null ? null : coordinatesOnly;
         for (WebhookEndpoint endpoint : destinations) {
-            send(endpoint, body, 0);
+            send(endpoint, body, fallback, 0);
         }
     }
 
-    private static void send(WebhookEndpoint endpoint, String body, int retryCount) {
+    private static WebhookBody withScreenshot(JsonObject payload, byte[] screenshot) {
+        JsonObject attachment = new JsonObject();
+        attachment.addProperty("id", 0);
+        attachment.addProperty("filename", SCREENSHOT_FILENAME);
+        JsonArray attachments = new JsonArray();
+        attachments.add(attachment);
+        payload.add("attachments", attachments);
+
+        JsonObject image = new JsonObject();
+        image.addProperty("url", "attachment://" + SCREENSHOT_FILENAME);
+        payload.getAsJsonArray("embeds").get(0).getAsJsonObject().add("image", image);
+
+        String boundary = "cord-clipper-" + UUID.randomUUID();
+        HttpRequest.BodyPublisher parts = HttpRequest.BodyPublishers.concat(
+                HttpRequest.BodyPublishers.ofString("--" + boundary + "\r\n"
+                        + "Content-Disposition: form-data; name=\"payload_json\"\r\n"
+                        + "Content-Type: application/json; charset=utf-8\r\n\r\n"
+                        + payload + "\r\n"
+                        + "--" + boundary + "\r\n"
+                        + "Content-Disposition: form-data; name=\"files[0]\"; filename=\""
+                        + SCREENSHOT_FILENAME + "\"\r\n"
+                        + "Content-Type: image/png\r\n\r\n"),
+                HttpRequest.BodyPublishers.ofByteArray(screenshot),
+                HttpRequest.BodyPublishers.ofString("\r\n--" + boundary + "--\r\n")
+        );
+        return new WebhookBody("multipart/form-data; boundary=" + boundary, parts);
+    }
+
+    private static void send(WebhookEndpoint endpoint, WebhookBody body, WebhookBody fallback, int retryCount) {
         URI uri;
         try {
             uri = validatedWebhookUri(endpoint.url());
@@ -92,8 +130,8 @@ public final class DiscordWebhookSender {
         try {
             HttpRequest request = HttpRequest.newBuilder(uri)
                     .timeout(REQUEST_TIMEOUT)
-                    .header("Content-Type", "application/json; charset=utf-8")
-                    .POST(HttpRequest.BodyPublishers.ofString(body))
+                    .header("Content-Type", body.contentType())
+                    .POST(body.publisher())
                     .build();
 
             HTTP_CLIENT.sendAsync(request, HttpResponse.BodyHandlers.ofString())
@@ -110,6 +148,11 @@ public final class DiscordWebhookSender {
                             return;
                         }
 
+                        if (status == 413 && fallback != null) {
+                            send(endpoint, fallback, null, retryCount);
+                            return;
+                        }
+
                         if (status == 429) {
                             Long retryAfterMillis = retryAfterMillis(response);
                             if (retryAfterMillis == null) {
@@ -121,7 +164,7 @@ public final class DiscordWebhookSender {
                                         MAX_RATE_LIMIT_RETRIES);
                             } else {
                                 RETRY_SCHEDULER.schedule(
-                                        () -> send(endpoint, body, retryCount + 1),
+                                        () -> send(endpoint, body, fallback, retryCount + 1),
                                         retryAfterMillis,
                                         TimeUnit.MILLISECONDS
                                 );
@@ -136,6 +179,9 @@ public final class DiscordWebhookSender {
             LOGGER.warn("Could not schedule Discord webhook delivery ({})",
                     exception.getClass().getSimpleName());
         }
+    }
+
+    private record WebhookBody(String contentType, HttpRequest.BodyPublisher publisher) {
     }
 
     /**
