@@ -14,6 +14,7 @@ import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -171,7 +172,7 @@ public final class CordClipperConfig {
 
     private synchronized void save() {
         Path parent = configPath.getParent();
-        Path temporaryPath = configPath.resolveSibling(FILE_NAME + ".tmp");
+        Path temporaryPath = null;
         StoredConfig stored = new StoredConfig();
         stored.clipKeyCode = clipKeyCode;
         stored.webhooks = new ArrayList<>(webhooks.size());
@@ -188,6 +189,7 @@ public final class CordClipperConfig {
                 Files.createDirectories(parent);
             }
 
+            temporaryPath = createTemporaryConfigFile(parent);
             try (BufferedWriter writer = Files.newBufferedWriter(temporaryPath)) {
                 GSON.toJson(stored, writer);
             }
@@ -201,12 +203,27 @@ public final class CordClipperConfig {
             }
             needsRewrite = false;
         } catch (IOException | RuntimeException ignored) {
-            try {
-                Files.deleteIfExists(temporaryPath);
-            } catch (IOException cleanupIgnored) {
-                // Keep failures silent in-game; diagnostics contain no URL.
+            if (temporaryPath != null) {
+                try {
+                    Files.deleteIfExists(temporaryPath);
+                } catch (IOException cleanupIgnored) {
+                    // Keep failures silent in-game; diagnostics contain no URL.
+                }
             }
             LOGGER.warn("Could not save Cord Clipper settings.");
+        }
+    }
+
+    private static Path createTemporaryConfigFile(Path parent) throws IOException {
+        if (parent == null) {
+            throw new IOException("Cord Clipper settings path has no parent directory");
+        }
+
+        try {
+            return Files.createTempFile(parent, FILE_NAME + ".", ".tmp",
+                    PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+        } catch (UnsupportedOperationException ignored) {
+            return Files.createTempFile(parent, FILE_NAME + ".", ".tmp");
         }
     }
 
