@@ -11,6 +11,7 @@ import org.slf4j.LoggerFactory;
 
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
@@ -149,7 +150,7 @@ public final class DiscordWebhookSender {
                         }
 
                         if (status == 429) {
-                            Long retryAfterMillis = retryAfterMillis(response);
+                            Long retryAfterMillis = retryAfterMillis(response.headers(), response.body());
                             if (retryAfterMillis == null) {
                                 LOGGER.warn("Discord rate limited a webhook without a usable retry time");
                             } else if (retryAfterMillis > MAX_RETRY_DELAY_MILLIS) {
@@ -179,22 +180,15 @@ public final class DiscordWebhookSender {
     private record WebhookBody(String contentType, HttpRequest.BodyPublisher publisher) {
     }
 
-    private static Long retryAfterMillis(HttpResponse<String> response) {
-        String header = response.headers().firstValue("Retry-After").orElse(null);
+    static Long retryAfterMillis(HttpHeaders headers, String responseBody) {
+        String header = headers.firstValue("Retry-After").orElse(null);
         Long fromHeader = parseRetryAfter(header);
         if (fromHeader != null) {
             return fromHeader;
         }
 
-        Long fromResetHeader = parseRetryAfter(
-                response.headers().firstValue("X-RateLimit-Reset-After").orElse(null)
-        );
-        if (fromResetHeader != null) {
-            return fromResetHeader;
-        }
-
         try {
-            JsonObject body = JsonParser.parseString(response.body()).getAsJsonObject();
+            JsonObject body = JsonParser.parseString(responseBody).getAsJsonObject();
             if (body.has("retry_after") && body.get("retry_after").isJsonPrimitive()) {
                 double seconds = body.get("retry_after").getAsDouble();
                 if (Double.isFinite(seconds) && seconds >= 0) {
@@ -202,10 +196,10 @@ public final class DiscordWebhookSender {
                 }
             }
         } catch (RuntimeException ignored) {
-            // A 429 still gets retried if Discord omits a parseable delay.
+            // Fall back to the bucket reset time if the response body is unusable.
         }
 
-        return null;
+        return parseRetryAfter(headers.firstValue("X-RateLimit-Reset-After").orElse(null));
     }
 
     private static Long parseRetryAfter(String value) {
