@@ -9,37 +9,49 @@ import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferInt;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.IntBinaryOperator;
 
-/** Coordinates one framebuffer capture at a time and encodes it off the render thread. */
+/** Queues framebuffer captures one at a time and encodes them off the render thread. */
 public final class ClipScreenshot {
     private static final Logger LOGGER = LoggerFactory.getLogger("cord_clipper");
     private static final int MAX_EDGE = 1600;
     private static final long CAPTURE_TIMEOUT_SECONDS = 5;
-    private static final AtomicReference<Capture> ACTIVE = new AtomicReference<>();
+    private static final Object CAPTURE_LOCK = new Object();
+    private static final Deque<Capture> CAPTURES = new ArrayDeque<>();
 
     private ClipScreenshot() {
     }
 
     public static CompletableFuture<byte[]> request(BooleanSupplier sameWorldAndPlayer) {
         Capture capture = new Capture(new CompletableFuture<>(), new AtomicBoolean(), sameWorldAndPlayer);
-        if (!ACTIVE.compareAndSet(null, capture)) {
-            return CompletableFuture.completedFuture(null);
+        CompletableFuture<byte[]> completion = capture.result
+                .completeOnTimeout(null, CAPTURE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .whenComplete((png, failure) -> remove(capture));
+        synchronized (CAPTURE_LOCK) {
+            if (!capture.result.isDone()) {
+                CAPTURES.addLast(capture);
+            }
         }
-        return capture.result.completeOnTimeout(null, CAPTURE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-                .whenComplete((png, failure) -> ACTIVE.compareAndSet(capture, null));
+        return completion;
     }
 
     public static void afterRender(Consumer<CompletableFuture<byte[]>> readFramebuffer) {
-        Capture capture = ACTIVE.get();
-        if (capture == null || capture.result.isDone() || !capture.started.compareAndSet(false, true)) {
-            return;
+        Capture capture;
+        synchronized (CAPTURE_LOCK) {
+            while (!CAPTURES.isEmpty() && CAPTURES.peekFirst().result.isDone()) {
+                CAPTURES.removeFirst();
+            }
+            capture = CAPTURES.peekFirst();
+            if (capture == null || !capture.started.compareAndSet(false, true)) {
+                return;
+            }
         }
 
         try {
@@ -51,6 +63,12 @@ public final class ClipScreenshot {
         } catch (RuntimeException ignored) {
             LOGGER.warn("Could not capture the Minecraft framebuffer for a Cord Clipper screenshot.");
             capture.result.complete(null);
+        }
+    }
+
+    private static void remove(Capture capture) {
+        synchronized (CAPTURE_LOCK) {
+            CAPTURES.remove(capture);
         }
     }
 

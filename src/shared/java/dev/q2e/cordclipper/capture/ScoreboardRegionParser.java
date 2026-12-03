@@ -50,6 +50,10 @@ public final class ScoreboardRegionParser {
     private static final Pattern NON_REGION_TERMS = Pattern.compile(
             "(?i)\\b(?:tps|cps|fps|mspt|kdr|kills?|deaths?|crystals?|online|players?|shop|survival|skyblock|team|rank|coins?|money|ping|latency|rtt|welcome|lobb(?:y|ies)|hub|network)\\b"
     );
+    private static final Set<String> PING_QUALITY_LABELS = Set.of(
+            "good", "great", "excellent", "fair", "poor", "bad", "stable", "unstable", "fast", "slow",
+            "very good", "very fast", "very slow", "okay", "ok", "average", "normal", "mediocre"
+    );
     private static final Pattern IGNORED_LABELS = Pattern.compile(
             "(?i)\\b(?:ping|latency|region|location|server)\\b"
     );
@@ -264,14 +268,14 @@ public final class ScoreboardRegionParser {
                 if (region.filter(KNOWN_REGION_NAMES::contains).isPresent()) {
                     return region;
                 }
-                if (firstParenthetical.isEmpty()) {
+                if (firstParenthetical.isEmpty() && !isPingQualityLabel(parenthetical.group(1))) {
                     firstParenthetical = region;
                 }
             }
 
             Matcher beforePing = REGION_BEFORE_PING.matcher(line);
             if (beforePing.find()) {
-                Optional<String> region = normalizeRegion(beforePing.group(1));
+                Optional<String> region = normalizePingRegion(beforePing.group(1));
                 if (region.isPresent()) {
                     return region;
                 }
@@ -279,19 +283,15 @@ public final class ScoreboardRegionParser {
 
             Matcher beforeLatencyValue = REGION_BEFORE_LATENCY_VALUE.matcher(line);
             if (beforeLatencyValue.find()) {
-                Optional<String> region = normalizeRegion(beforeLatencyValue.group(1));
+                Optional<String> region = normalizePingRegion(beforeLatencyValue.group(1));
                 if (region.isPresent()) {
                     return region;
                 }
             }
 
-            if (firstParenthetical.isPresent()) {
-                return firstParenthetical;
-            }
-
             Matcher afterLatency = REGION_AFTER_LATENCY.matcher(line);
             if (afterLatency.find()) {
-                Optional<String> region = normalizeRegion(afterLatency.group(1));
+                Optional<String> region = normalizePingRegion(afterLatency.group(1));
                 if (region.isPresent()) {
                     return region;
                 }
@@ -299,7 +299,7 @@ public final class ScoreboardRegionParser {
 
             Matcher beforeLatency = REGION_BEFORE_LATENCY.matcher(line);
             if (beforeLatency.find()) {
-                Optional<String> region = normalizeRegion(beforeLatency.group(1));
+                Optional<String> region = normalizePingRegion(beforeLatency.group(1));
                 if (region.isPresent()) {
                     return region;
                 }
@@ -312,9 +312,29 @@ public final class ScoreboardRegionParser {
                     return region;
                 }
             }
+
+            if (firstParenthetical.isPresent()) {
+                return firstParenthetical;
+            }
         }
 
         return Optional.empty();
+    }
+
+    private static Optional<String> normalizePingRegion(String rawValue) {
+        return isPingQualityLabel(rawValue) ? Optional.empty() : normalizeRegion(rawValue);
+    }
+
+    private static boolean isPingQualityLabel(String rawValue) {
+        if (rawValue == null || rawValue.isBlank()) {
+            return false;
+        }
+
+        String normalized = NON_ALPHANUMERIC.matcher(rawValue.toLowerCase(Locale.ROOT))
+                .replaceAll(" ")
+                .trim();
+        normalized = WHITESPACE.matcher(normalized).replaceAll(" ");
+        return PING_QUALITY_LABELS.contains(normalized);
     }
 
     private static Optional<String> normalizeRegion(String rawValue) {

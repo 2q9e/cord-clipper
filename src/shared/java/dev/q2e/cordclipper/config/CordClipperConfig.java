@@ -87,7 +87,12 @@ public final class CordClipperConfig {
                             : entry.label;
 
                     try {
-                        config.webhooks.add(new WebhookEndpoint(id, label, entry.url.trim()));
+                        String url = entry.url.trim();
+                        if (DiscordWebhookUrl.requestUri(url) == null) {
+                            config.needsRewrite = true;
+                            continue;
+                        }
+                        config.webhooks.add(new WebhookEndpoint(id, label, url));
                     } catch (RuntimeException ignored) {
                         // Skip an invalid entry without exposing its secret URL.
                         config.needsRewrite = true;
