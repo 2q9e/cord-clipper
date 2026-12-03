@@ -1,5 +1,7 @@
 package dev.q2e.cordclipper.capture;
 
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -12,7 +14,7 @@ import java.util.regex.Pattern;
 public final class ScoreboardRegionParser {
     private static final Pattern LABELED_REGION = Pattern.compile(
             "(?i)(?:^[^\\p{L}\\p{N}]*|[|\\x{2022}]\\s*)"
-                    + "(?:server\\s+)?(?:region|location|geo|datacenter|data[\\s_-]*center|cluster)\\b"
+                    + "(?:server\\s+)?(region|location|geo|datacenter|data[\\s_-]*center|cluster)\\b"
                     + "\\s*(?:code\\b)?\\s*[:=\\-\\x{2013}\\x{2014}|\\x{2022}]?"
                     + "\\s*([^|\\x{2022}]+?)\\s*(?=[|\\x{2022}]|$)"
     );
@@ -26,6 +28,7 @@ public final class ScoreboardRegionParser {
     private static final Pattern PARENTHETICAL = Pattern.compile(
             "[\\(\\[\\{<]\\s*([^\\)\\]\\}>]{1,48}?)\\s*[\\)\\]\\}>]"
     );
+    private static final Pattern PING_FIELD_SEPARATOR = Pattern.compile("[|\\x{2022}\\x{00B7};,:=]");
     private static final Pattern REGION_BEFORE_PING = Pattern.compile(
             "(?i)^\\s*(.{1,64}?)\\s*[|\\x{2022}\\x{2013}\\x{2014}-]+\\s*(?:ping|latency|rtt)\\b"
     );
@@ -48,11 +51,13 @@ public final class ScoreboardRegionParser {
     private static final Pattern NUMERIC_TOKEN = Pattern.compile("\\b\\d+(?:[.,]\\d+)?\\b");
     private static final Pattern REGION_WORDS = Pattern.compile("[\\p{L}]+(?: [\\p{L}]+){0,5}");
     private static final Pattern NON_REGION_TERMS = Pattern.compile(
-            "(?i)\\b(?:tps|cps|fps|mspt|kdr|kills?|deaths?|crystals?|online|players?|shop|survival|skyblock|team|rank|coins?|money|ping|latency|rtt|welcome|lobb(?:y|ies)|hub|network)\\b"
+            "(?i)\\b(?:tps|cps|fps|mspt|kdr|kills?|deaths?|crystals?|online|players?|shop|survival|skyblock|team|rank|coins?|money|ping|latency|rtt|welcome|lobb(?:y|ies)|hub|network|"
+                    + "bedwars|skywars|duels?|practice|gamemodes?|games?|modes?|queue|waiting|loading|connecting|connected|click|join|visit|start|menu|store|website|discord|vote|score|map|ip|address|status|quality|connection)\\b"
     );
     private static final Set<String> PING_QUALITY_LABELS = Set.of(
             "good", "great", "excellent", "fair", "poor", "bad", "stable", "unstable", "fast", "slow",
-            "very good", "very fast", "very slow", "okay", "ok", "average", "normal", "mediocre"
+            "very good", "very fast", "very slow", "very poor", "very bad", "okay", "ok", "average",
+            "normal", "mediocre", "perfect", "optimal", "terrible", "unplayable"
     );
     private static final Pattern IGNORED_LABELS = Pattern.compile(
             "(?i)\\b(?:ping|latency|region|location|server)\\b"
@@ -222,6 +227,19 @@ public final class ScoreboardRegionParser {
             .sorted((left, right) -> Integer.compare(right.getKey().length(), left.getKey().length()))
             .toList();
 
+    private static final int REGION_LABEL_PRIORITY = 1_000;
+    private static final int OTHER_REGION_LABEL_PRIORITY = 900;
+    private static final int LOCATION_LABEL_PRIORITY = 600;
+    private static final int PING_FIELD_PRIORITY = 800;
+    private static final int PING_TOKEN_PRIORITY = 750;
+    private static final int PING_PARENTHETICAL_PRIORITY = 800;
+    private static final int STANDALONE_KNOWN_PRIORITY = 750;
+    private static final int STANDALONE_UNKNOWN_PRIORITY = 400;
+    private static final int KNOWN_REGION_BONUS = 200;
+
+    private record RegionCandidate(String value, int priority, int lineIndex, int position, int order) {
+    }
+
     private ScoreboardRegionParser() {
     }
 
@@ -230,95 +248,130 @@ public final class ScoreboardRegionParser {
             return Optional.empty();
         }
 
-        // Explicit region fields take precedence over a ping-line suffix.
-        for (String line : lines) {
+        List<RegionCandidate> candidates = new ArrayList<>();
+        for (int lineIndex = 0; lineIndex < lines.size(); lineIndex++) {
+            String line = plainLine(lines.get(lineIndex));
+            if (line != null) {
+                collectLabeledCandidates(candidates, line, lineIndex);
+            }
+        }
+
+        for (int lineIndex = 0; lineIndex < lines.size(); lineIndex++) {
+            String line = plainLine(lines.get(lineIndex));
             if (line == null) {
                 continue;
             }
-            Matcher labeled = LABELED_REGION.matcher(line.replace('\u00A0', ' '));
-            while (labeled.find()) {
-                Optional<String> region = normalizeRegion(labeled.group(1));
-                if (region.isPresent()) {
-                    return region;
+
+            boolean pingContext = PING_CONTEXT.matcher(line).find();
+            Optional<String> wholeLine = pingContext ? normalizePingRegion(line) : normalizeRegion(line);
+            if (wholeLine.isPresent()) {
+                String value = wholeLine.get();
+                if (KNOWN_REGION_NAMES.contains(value)) {
+                    addCandidate(candidates, value, STANDALONE_KNOWN_PRIORITY, lineIndex, 0);
+                } else if (!pingContext && isPlausibleStandaloneCandidate(value)) {
+                    addCandidate(candidates, value, STANDALONE_UNKNOWN_PRIORITY, lineIndex, 0);
+                } else if (pingContext && isPlausibleStandaloneCandidate(value)) {
+                    addCandidate(candidates, value, PING_TOKEN_PRIORITY, lineIndex, 0, true);
                 }
+            }
+
+            if (pingContext) {
+                collectPingCandidates(candidates, line, lineIndex);
             }
         }
 
-        // A few scoreboards render the region as its own sidebar row.
-        for (String line : lines) {
-            Optional<String> region = normalizeRegion(line);
-            if (region.isPresent() && KNOWN_REGION_NAMES.contains(region.get())) {
-                return region;
-            }
+        return candidates.stream()
+                .sorted(Comparator.comparingInt(RegionCandidate::priority).reversed()
+                        .thenComparingInt(RegionCandidate::lineIndex)
+                        .thenComparingInt(RegionCandidate::position)
+                        .thenComparingInt(RegionCandidate::order))
+                .map(RegionCandidate::value)
+                .findFirst();
+    }
+
+    private static void collectLabeledCandidates(List<RegionCandidate> candidates, String line, int lineIndex) {
+        boolean pingContext = PING_CONTEXT.matcher(line).find();
+        Matcher labeled = LABELED_REGION.matcher(line);
+        while (labeled.find()) {
+            String label = labeled.group(1).toLowerCase(Locale.ROOT).replaceAll("[\\s_-]+", "");
+            int priority = label.equals("region")
+                    ? REGION_LABEL_PRIORITY
+                    : label.equals("location") ? LOCATION_LABEL_PRIORITY : OTHER_REGION_LABEL_PRIORITY;
+            addCandidate(candidates, labeled.group(2), priority, lineIndex, labeled.start(2), pingContext);
+        }
+    }
+
+    private static void collectPingCandidates(List<RegionCandidate> candidates, String line, int lineIndex) {
+        Matcher parenthetical = PARENTHETICAL.matcher(line);
+        while (parenthetical.find()) {
+            addCandidate(candidates, parenthetical.group(1), PING_PARENTHETICAL_PRIORITY,
+                    lineIndex, parenthetical.start(1), true);
         }
 
-        for (String rawLine : lines) {
-            if (rawLine == null) {
-                continue;
-            }
-            String line = rawLine.replace('\u00A0', ' ');
-            if (!PING_CONTEXT.matcher(line).find()) {
-                continue;
-            }
+        addPatternCandidates(candidates, line, REGION_BEFORE_PING, lineIndex);
+        addPatternCandidates(candidates, line, REGION_BEFORE_LATENCY_VALUE, lineIndex);
+        addPatternCandidates(candidates, line, REGION_AFTER_LATENCY, lineIndex);
+        addPatternCandidates(candidates, line, REGION_BEFORE_LATENCY, lineIndex);
 
-            Matcher parenthetical = PARENTHETICAL.matcher(line);
-            Optional<String> firstParenthetical = Optional.empty();
-            while (parenthetical.find()) {
-                Optional<String> region = normalizeRegion(parenthetical.group(1));
-                if (region.filter(KNOWN_REGION_NAMES::contains).isPresent()) {
-                    return region;
-                }
-                if (firstParenthetical.isEmpty() && !isPingQualityLabel(parenthetical.group(1))) {
-                    firstParenthetical = region;
-                }
-            }
-
-            Matcher beforePing = REGION_BEFORE_PING.matcher(line);
-            if (beforePing.find()) {
-                Optional<String> region = normalizePingRegion(beforePing.group(1));
-                if (region.isPresent()) {
-                    return region;
-                }
-            }
-
-            Matcher beforeLatencyValue = REGION_BEFORE_LATENCY_VALUE.matcher(line);
-            if (beforeLatencyValue.find()) {
-                Optional<String> region = normalizePingRegion(beforeLatencyValue.group(1));
-                if (region.isPresent()) {
-                    return region;
-                }
-            }
-
-            Matcher afterLatency = REGION_AFTER_LATENCY.matcher(line);
-            if (afterLatency.find()) {
-                Optional<String> region = normalizePingRegion(afterLatency.group(1));
-                if (region.isPresent()) {
-                    return region;
-                }
-            }
-
-            Matcher beforeLatency = REGION_BEFORE_LATENCY.matcher(line);
-            if (beforeLatency.find()) {
-                Optional<String> region = normalizePingRegion(beforeLatency.group(1));
-                if (region.isPresent()) {
-                    return region;
-                }
-            }
-
+        if (!containsNonRegionTerm(line)) {
             Matcher knownCode = KNOWN_REGION_TOKEN.matcher(line);
-            if (knownCode.find()) {
-                Optional<String> region = normalizeRegion(knownCode.group(1));
-                if (region.isPresent()) {
-                    return region;
-                }
-            }
-
-            if (firstParenthetical.isPresent()) {
-                return firstParenthetical;
+            while (knownCode.find()) {
+                addCandidate(candidates, knownCode.group(1), PING_TOKEN_PRIORITY,
+                        lineIndex, knownCode.start(1), true);
             }
         }
+    }
 
-        return Optional.empty();
+    private static void addPatternCandidates(List<RegionCandidate> candidates, String line,
+                                             Pattern pattern, int lineIndex) {
+        Matcher matcher = pattern.matcher(line);
+        while (matcher.find()) {
+            addPingFieldCandidates(candidates, matcher.group(1), lineIndex, matcher.start(1));
+        }
+    }
+
+    private static void addPingFieldCandidates(List<RegionCandidate> candidates, String value,
+                                               int lineIndex, int basePosition) {
+        Optional<String> wholeValue = normalizePingRegion(value);
+        if (wholeValue.filter(KNOWN_REGION_NAMES::contains).isPresent()) {
+            addCandidate(candidates, wholeValue.get(), PING_FIELD_PRIORITY, lineIndex, basePosition);
+        }
+
+        Matcher separators = PING_FIELD_SEPARATOR.matcher(value);
+        int fieldStart = 0;
+        while (separators.find()) {
+            addCandidate(candidates, value.substring(fieldStart, separators.start()), PING_FIELD_PRIORITY,
+                    lineIndex, basePosition + fieldStart, true);
+            fieldStart = separators.end();
+        }
+        addCandidate(candidates, value.substring(fieldStart), PING_FIELD_PRIORITY,
+                lineIndex, basePosition + fieldStart, true);
+    }
+
+    private static void addCandidate(List<RegionCandidate> candidates, String rawValue, int basePriority,
+                                     int lineIndex, int position) {
+        addCandidate(candidates, rawValue, basePriority, lineIndex, position, false);
+    }
+
+    private static void addCandidate(List<RegionCandidate> candidates, String rawValue, int basePriority,
+                                     int lineIndex, int position, boolean pingContext) {
+        Optional<String> normalized = pingContext ? normalizePingRegion(rawValue) : normalizeRegion(rawValue);
+        if (normalized.isEmpty()) {
+            return;
+        }
+
+        String value = normalized.get();
+        int priority = basePriority + (KNOWN_REGION_NAMES.contains(value) ? KNOWN_REGION_BONUS : 0);
+        candidates.add(new RegionCandidate(value, priority, lineIndex, position, candidates.size()));
+    }
+
+    private static boolean isPlausibleStandaloneCandidate(String value) {
+        return CODE.matcher(value).matches() || NUMBERED_REGION_IDENTIFIER.matcher(value).matches()
+                || REGION_WORDS.matcher(value.toLowerCase(Locale.ROOT)).matches();
+    }
+
+    private static String plainLine(String line) {
+        return line == null ? null : line.replace('\u00A0', ' ');
     }
 
     private static Optional<String> normalizePingRegion(String rawValue) {
@@ -330,11 +383,22 @@ public final class ScoreboardRegionParser {
             return false;
         }
 
-        String normalized = NON_ALPHANUMERIC.matcher(rawValue.toLowerCase(Locale.ROOT))
+        String normalized = LATENCY.matcher(rawValue.toLowerCase(Locale.ROOT)).replaceAll(" ");
+        normalized = NUMERIC_TOKEN.matcher(normalized).replaceAll(" ");
+        normalized = IGNORED_LABELS.matcher(normalized).replaceAll(" ");
+        normalized = NON_ALPHANUMERIC.matcher(normalized)
                 .replaceAll(" ")
                 .trim();
         normalized = WHITESPACE.matcher(normalized).replaceAll(" ");
         return PING_QUALITY_LABELS.contains(normalized);
+    }
+
+    private static boolean containsNonRegionTerm(String rawValue) {
+        String candidate = LATENCY.matcher(rawValue).replaceAll(" ");
+        candidate = IGNORED_LABELS.matcher(candidate).replaceAll(" ");
+        candidate = NON_ALPHANUMERIC.matcher(candidate).replaceAll(" ");
+        candidate = WHITESPACE.matcher(candidate).replaceAll(" ").trim();
+        return NON_REGION_TERMS.matcher(candidate).find();
     }
 
     private static Optional<String> normalizeRegion(String rawValue) {
@@ -362,6 +426,10 @@ public final class ScoreboardRegionParser {
         String display = REGION_NAMES.get(key);
         if (display != null) {
             return Optional.of(display);
+        }
+
+        if (containsNonRegionTerm(key)) {
+            return Optional.empty();
         }
 
         // Prefer a specific code if a scoreboard displays both its broad region and code.
@@ -406,10 +474,6 @@ public final class ScoreboardRegionParser {
         if (NUMBERED_REGION_IDENTIFIER.matcher(originalCandidate).matches()
                 && NUMERIC_TOKEN.matcher(originalCandidate).find()) {
             return Optional.of(originalCandidate.toUpperCase(Locale.ROOT));
-        }
-
-        if (NON_REGION_TERMS.matcher(key).find()) {
-            return Optional.empty();
         }
 
         if (CODE.matcher(key).matches()) {

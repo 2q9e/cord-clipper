@@ -27,6 +27,8 @@ public final class CordClipperScreen extends Screen {
     private static final int ROW_HEIGHT = 22;
     private static final int ROW_CONTENT_HEIGHT = 20;
     private static final int REMOVE_BUTTON_WIDTH = 66;
+    private static final int RENAME_BUTTON_WIDTH = 56;
+    private static final int WEBHOOK_LABEL_MAX_LENGTH = 48;
     private static final int LEGACY_UNKNOWN_KEY_CODE = InputConstants.UNKNOWN.getValue();
 
     private final Screen parent;
@@ -39,6 +41,7 @@ public final class CordClipperScreen extends Screen {
     private int firstVisibleWebhook;
     private boolean listeningForClipKey;
     private Component settingsError;
+    private String editingWebhookId;
 
     private int panelX;
     private int panelY;
@@ -48,8 +51,10 @@ public final class CordClipperScreen extends Screen {
     private int listBottom;
     private int visibleRows;
 
+    private EditBox webhookLabelField;
     private EditBox webhookUrlField;
     private Button clipKeyButton;
+    private Button webhookActionButton;
 
     public CordClipperScreen(Screen parent, CordClipperConfig config, Runnable clipAction) {
         super(Component.translatable("screen.cord_clipper.title"));
@@ -94,12 +99,30 @@ public final class CordClipperScreen extends Screen {
                 }
         ).bounds(contentX, panelY + 64, contentWidth, 20).build());
 
+        webhookLabelField = new EditBox(
+                font,
+                contentX,
+                panelY + 88,
+                contentWidth,
+                20,
+                Component.translatable("screen.cord_clipper.label_hint")
+        );
+        webhookLabelField.setMaxLength(WEBHOOK_LABEL_MAX_LENGTH);
+        webhookLabelField.setHint(Component.translatable("screen.cord_clipper.label_hint"));
+        if (editingWebhookId != null) {
+            WebhookEndpoint endpoint = findWebhook(editingWebhookId);
+            if (endpoint != null) {
+                webhookLabelField.setValue(endpoint.label());
+            }
+        }
+        addRenderableWidget(webhookLabelField);
+
         int addButtonWidth = 78;
         int fieldWidth = contentWidth - addButtonWidth - 8;
         webhookUrlField = new EditBox(
                 font,
                 contentX,
-                panelY + 96,
+                panelY + 112,
                 fieldWidth,
                 20,
                 Component.literal("Paste Discord webhook URL")
@@ -108,12 +131,12 @@ public final class CordClipperScreen extends Screen {
         webhookUrlField.setHint(Component.literal("Paste Discord webhook URL"));
         addRenderableWidget(webhookUrlField);
 
-        addRenderableWidget(Button.builder(
-                Component.translatable("screen.cord_clipper.add_webhook"),
+        webhookActionButton = addRenderableWidget(Button.builder(
+                webhookActionMessage(),
                 button -> addWebhook()
-        ).bounds(contentX + fieldWidth + 8, panelY + 96, addButtonWidth, 20).build());
+        ).bounds(contentX + fieldWidth + 8, panelY + 112, addButtonWidth, 20).build());
 
-        listTop = panelY + 145;
+        listTop = panelY + 153;
         int bottomButtonY = panelY + panelHeight - 32;
         listBottom = bottomButtonY - 9;
         visibleRows = Math.max(0, (listBottom - listTop) / ROW_HEIGHT);
@@ -143,23 +166,38 @@ public final class CordClipperScreen extends Screen {
     }
 
     private void addWebhook() {
+        if (editingWebhookId != null) {
+            applyWebhookLabelEdit();
+            settingsError = null;
+            return;
+        }
+
         String url = webhookUrlField.getValue().trim();
         if (DiscordWebhookUrl.requestUri(url) == null) {
             settingsError = Component.translatable("screen.cord_clipper.invalid_webhook_url");
             return;
         }
         settingsError = null;
-        stagedWebhooks.add(new WebhookEndpoint(UUID.randomUUID().toString(), nextWebhookLabel(), url));
+        String label = webhookLabelField.getValue().trim();
+        stagedWebhooks.add(new WebhookEndpoint(UUID.randomUUID().toString(),
+                label.isEmpty() ? nextWebhookLabel() : label, url));
         firstVisibleWebhook = Math.max(0, stagedWebhooks.size() - visibleRows);
 
+        webhookLabelField.setValue("");
         // Remove the secret from the editable field as soon as it is added.
         webhookUrlField.setValue("");
     }
 
     private String nextWebhookLabel() {
+        return nextWebhookLabel(null);
+    }
+
+    private String nextWebhookLabel(String excludedId) {
         Set<String> labels = new HashSet<>();
         for (WebhookEndpoint endpoint : stagedWebhooks) {
-            labels.add(endpoint.label());
+            if (!endpoint.id().equals(excludedId)) {
+                labels.add(endpoint.label());
+            }
         }
 
         int number = 1;
@@ -169,7 +207,70 @@ public final class CordClipperScreen extends Screen {
         return "Webhook " + number;
     }
 
+    private Component webhookActionMessage() {
+        return Component.translatable(editingWebhookId == null
+                ? "screen.cord_clipper.add_webhook"
+                : "screen.cord_clipper.set_label");
+    }
+
+    private void refreshWebhookActionMessage() {
+        if (webhookActionButton != null) {
+            webhookActionButton.setMessage(webhookActionMessage());
+        }
+    }
+
+    private WebhookEndpoint findWebhook(String id) {
+        for (WebhookEndpoint endpoint : stagedWebhooks) {
+            if (endpoint.id().equals(id)) {
+                return endpoint;
+            }
+        }
+        return null;
+    }
+
+    private void toggleWebhookLabelEdit(String id) {
+        if (id.equals(editingWebhookId)) {
+            editingWebhookId = null;
+            webhookLabelField.setValue("");
+        } else {
+            if (editingWebhookId != null) {
+                applyWebhookLabelEdit();
+            }
+            WebhookEndpoint endpoint = findWebhook(id);
+            if (endpoint == null) {
+                return;
+            }
+            editingWebhookId = id;
+            webhookLabelField.setValue(endpoint.label());
+        }
+        settingsError = null;
+        refreshWebhookActionMessage();
+    }
+
+    private void applyWebhookLabelEdit() {
+        if (editingWebhookId == null) {
+            return;
+        }
+
+        String id = editingWebhookId;
+        for (int index = 0; index < stagedWebhooks.size(); index++) {
+            WebhookEndpoint endpoint = stagedWebhooks.get(index);
+            if (endpoint.id().equals(id)) {
+                String label = webhookLabelField.getValue().trim();
+                if (label.isEmpty()) {
+                    label = nextWebhookLabel(id);
+                }
+                stagedWebhooks.set(index, new WebhookEndpoint(endpoint.id(), label, endpoint.url()));
+                break;
+            }
+        }
+        editingWebhookId = null;
+        webhookLabelField.setValue("");
+        refreshWebhookActionMessage();
+    }
+
     private boolean persistStagedSettings() {
+        applyWebhookLabelEdit();
         boolean saved = config.replaceSettings(stagedWebhooks, stagedClipKeyCode, stagedAttachScreenshot);
         settingsError = saved ? null : Component.translatable("screen.cord_clipper.save_failed");
         return saved;
@@ -231,6 +332,19 @@ public final class CordClipperScreen extends Screen {
         double mouseX = event.x();
         double mouseY = event.y();
         int removeX = panelX + panelWidth - 82;
+        int renameX = removeX - 4 - RENAME_BUTTON_WIDTH;
+        if (event.button() == GLFW.GLFW_MOUSE_BUTTON_1
+                && mouseX >= renameX && mouseX < renameX + RENAME_BUTTON_WIDTH
+                && mouseY >= listTop && mouseY < listBottom) {
+            int visibleIndex = (int) ((mouseY - listTop) / ROW_HEIGHT);
+            int endpointIndex = firstVisibleWebhook + visibleIndex;
+            int rowY = listTop + visibleIndex * ROW_HEIGHT;
+            if (visibleIndex < visibleRows && endpointIndex < stagedWebhooks.size()
+                    && mouseY >= rowY + 1 && mouseY < rowY + ROW_CONTENT_HEIGHT - 1) {
+                toggleWebhookLabelEdit(stagedWebhooks.get(endpointIndex).id());
+                return true;
+            }
+        }
         if (event.button() == GLFW.GLFW_MOUSE_BUTTON_1
                 && mouseX >= removeX && mouseX < removeX + REMOVE_BUTTON_WIDTH
                 && mouseY >= listTop && mouseY < listBottom) {
@@ -239,7 +353,12 @@ public final class CordClipperScreen extends Screen {
             int rowY = listTop + visibleIndex * ROW_HEIGHT;
             if (visibleIndex < visibleRows && endpointIndex < stagedWebhooks.size()
                     && mouseY >= rowY + 1 && mouseY < rowY + ROW_CONTENT_HEIGHT - 1) {
-                stagedWebhooks.remove(endpointIndex);
+                WebhookEndpoint removed = stagedWebhooks.remove(endpointIndex);
+                if (removed.id().equals(editingWebhookId)) {
+                    editingWebhookId = null;
+                    webhookLabelField.setValue("");
+                    refreshWebhookActionMessage();
+                }
                 clampScrollOffset();
                 return true;
             }
@@ -280,18 +399,18 @@ public final class CordClipperScreen extends Screen {
         );
 
         if (settingsError != null) {
-            graphics.text(font, settingsError, panelX + 14, panelY + 118, 0xFFFFA096);
+            graphics.text(font, settingsError, panelX + 14, panelY + 140, 0xFFFFA096);
+        } else {
+            Component webhookHeading = Component.translatable("screen.cord_clipper.webhooks");
+            graphics.text(font, webhookHeading, panelX + 14, panelY + 140, 0xFFE0D5C9);
+            graphics.text(
+                    font,
+                    "(" + stagedWebhooks.size() + ")",
+                    panelX + 14 + font.width(webhookHeading) + 5,
+                    panelY + 140,
+                    0xFFAAA092
+            );
         }
-
-        Component webhookHeading = Component.translatable("screen.cord_clipper.webhooks");
-        graphics.text(font, webhookHeading, panelX + 14, panelY + 128, 0xFFE0D5C9);
-        graphics.text(
-                font,
-                "(" + stagedWebhooks.size() + ")",
-                panelX + 14 + font.width(webhookHeading) + 5,
-                panelY + 128,
-                0xFFAAA092
-        );
 
         renderWebhookRows(graphics, mouseX, mouseY);
         super.extractRenderState(graphics, mouseX, mouseY, delta);
@@ -322,16 +441,25 @@ public final class CordClipperScreen extends Screen {
             graphics.fill(panelX + 12, y, panelX + panelWidth - 12, y + ROW_CONTENT_HEIGHT, rowColor);
             drawBorder(graphics, panelX + 12, y, panelWidth - 24, ROW_CONTENT_HEIGHT, 0xFF000000);
 
-            // Render a generic label only; the endpoint URL is never shown.
+            int removeX = panelX + panelWidth - 82;
+            int renameX = removeX - 4 - RENAME_BUTTON_WIDTH;
+            String label = stagedWebhooks.get(endpointIndex).label();
             graphics.text(
                     font,
-                    "Webhook " + (endpointIndex + 1),
+                    truncateWebhookLabel(label, renameX - panelX - 28),
                     panelX + 20,
                     y + 6,
                     0xFFFFFFFF
             );
 
-            int removeX = panelX + panelWidth - 82;
+            graphics.fill(renameX, y + 1, renameX + RENAME_BUTTON_WIDTH, y + ROW_CONTENT_HEIGHT - 1, 0x70402016);
+            drawBorder(graphics, renameX, y + 1, RENAME_BUTTON_WIDTH, ROW_CONTENT_HEIGHT - 2, 0xFF000000);
+            String editKey = stagedWebhooks.get(endpointIndex).id().equals(editingWebhookId)
+                    ? "screen.cord_clipper.editing"
+                    : "screen.cord_clipper.rename";
+            graphics.centeredText(font, Component.translatable(editKey),
+                    renameX + RENAME_BUTTON_WIDTH / 2, y + 6, 0xFFFFFFFF);
+
             graphics.fill(removeX, y + 1, removeX + REMOVE_BUTTON_WIDTH, y + ROW_CONTENT_HEIGHT - 1, 0x7020100D);
             drawBorder(graphics, removeX, y + 1, REMOVE_BUTTON_WIDTH, ROW_CONTENT_HEIGHT - 2, 0xFF000000);
             graphics.centeredText(
@@ -342,6 +470,29 @@ public final class CordClipperScreen extends Screen {
                     0xFFFFD8D0
             );
         }
+    }
+
+    private String truncateWebhookLabel(String label, int maxWidth) {
+        if (font.width(label) <= maxWidth) {
+            return label;
+        }
+
+        String ellipsis = "…";
+        int low = 0;
+        int high = label.codePointCount(0, label.length());
+        while (low < high) {
+            int middle = (low + high + 1) / 2;
+            int end = label.offsetByCodePoints(0, middle);
+            if (font.width(label.substring(0, end) + ellipsis) <= maxWidth) {
+                low = middle;
+            } else {
+                high = middle - 1;
+            }
+        }
+        if (font.width(ellipsis) > maxWidth) {
+            return "";
+        }
+        return label.substring(0, label.offsetByCodePoints(0, low)) + ellipsis;
     }
 
     @Override
